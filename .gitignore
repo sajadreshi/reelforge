@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env
+*.mp4
+out/
+.next/
+.turbo/
+*.tsbuildinfo

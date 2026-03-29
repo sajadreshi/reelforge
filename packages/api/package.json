@@ -1,0 +1,22 @@
+{
+  "name": "@reelforge/api",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc --build",
+    "dev": "node --loader ts-node/esm src/index.ts",
+    "clean": "tsc --build --clean"
+  },
+  "dependencies": {
+    "fastify": "^5.0.0",
+    "bullmq": "^5.0.0",
+    "@reelforge/core": "*"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0",
+    "@types/node": "^22.0.0",
+    "ts-node": "^10.9.0"
+  }
+}

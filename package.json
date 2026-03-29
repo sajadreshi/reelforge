@@ -1,0 +1,11 @@
+{
+  "name": "reelforge",
+  "private": true,
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "build": "tsc --build",
+    "clean": "tsc --build --clean",
+    "dev:api": "npm run dev --workspace=@reelforge/api",
+    "dev:web": "npm run dev --workspace=@reelforge/web"
+  }
+}
