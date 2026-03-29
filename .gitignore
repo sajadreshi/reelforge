@@ -6,3 +6,7 @@ out/
 .next/
 .turbo/
 *.tsbuildinfo
+storage/
+*.sqlite
+*.db
+.DS_Store

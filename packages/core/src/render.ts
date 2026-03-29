@@ -1,64 +1,69 @@
 import path from "node:path";
-import fs from "node:fs/promises";
-import os from "node:os";
 import { bundle } from "@remotion/bundler";
 import { renderMedia, selectComposition } from "@remotion/renderer";
 import type { RenderPlan } from "./types.js";
-import { preprocessImages } from "./preprocess.js";
 
-export async function renderReel(
-  inputDir: string,
-  renderPlan: RenderPlan,
+export async function renderVideo(
+  plan: RenderPlan,
+  assetsDir: string,
+  outputPath: string,
+  onProgress?: (progress: number) => void,
 ): Promise<string> {
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "reelforge-"));
+  const fps = plan.fps ?? 30;
+  const width = plan.width ?? 1080;
+  const height = plan.height ?? 1920;
+  const transitionFrames = Math.round(fps * 0.5);
 
-  try {
-    const processedPlan = await preprocessImages(inputDir, renderPlan, tmpDir);
+  const slides = plan.slides.map((slide) => ({
+    image: slide.image,
+    durationInFrames: Math.round(slide.duration * fps),
+    text: slide.text,
+    effect: slide.effect,
+  }));
 
-    const entryPoint = path.resolve(
-      import.meta.dirname,
-      "compositions",
-      "Reel.js",
-    );
+  const inputProps = { slides, transitionFrames };
 
-    const bundleLocation = await bundle({
-      entryPoint,
-      webpackOverride: (config) => config,
-    });
+  const totalFrames =
+    slides.reduce((sum, s) => sum + s.durationInFrames, 0) -
+    (slides.length - 1) * transitionFrames;
 
-    const inputProps = {
-      clips: processedPlan.clips,
-      transitionDurationInFrames: processedPlan.transitionDurationInFrames,
-    };
+  const entryPoint = path.resolve(
+    import.meta.dirname,
+    "compositions",
+    "entry.js",
+  );
 
-    const totalFrames = processedPlan.clips.reduce(
-      (sum, clip) => sum + clip.durationInFrames,
-      0,
-    ) - (processedPlan.clips.length - 1) * processedPlan.transitionDurationInFrames;
+  const bundleLocation = await bundle({
+    entryPoint,
+    publicDir: path.resolve(assetsDir),
+    webpackOverride: (config) => config,
+  });
 
-    const composition = await selectComposition({
-      serveUrl: bundleLocation,
-      id: "Reel",
-      inputProps,
-    });
+  const composition = await selectComposition({
+    serveUrl: bundleLocation,
+    id: "FastCuts",
+    inputProps,
+  });
 
-    composition.durationInFrames = totalFrames;
-    composition.fps = processedPlan.fps;
-    composition.width = processedPlan.width;
-    composition.height = processedPlan.height;
+  composition.durationInFrames = totalFrames;
+  composition.fps = fps;
+  composition.width = width;
+  composition.height = height;
 
-    const outputPath = path.resolve(processedPlan.outputFilename);
+  const resolvedOutput = path.resolve(outputPath);
 
-    await renderMedia({
-      composition,
-      serveUrl: bundleLocation,
-      codec: "h264",
-      outputLocation: outputPath,
-      inputProps,
-    });
+  await renderMedia({
+    composition,
+    serveUrl: bundleLocation,
+    codec: "h264",
+    outputLocation: resolvedOutput,
+    inputProps,
+    onProgress: onProgress
+      ? ({ renderedFrames }) => {
+          onProgress(Math.min(renderedFrames / totalFrames, 1));
+        }
+      : undefined,
+  });
 
-    return outputPath;
-  } finally {
-    await fs.rm(tmpDir, { recursive: true, force: true });
-  }
+  return resolvedOutput;
 }

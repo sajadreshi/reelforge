@@ -1,23 +1,26 @@
-import Fastify from "fastify";
+import { startServer } from "./server.js";
+import { startWorker } from "./worker.js";
+import { close as closeDb } from "./db.js";
+import { renderQueue } from "./queue.js";
 
-const server = Fastify({ logger: true });
+async function main() {
+  const worker = startWorker();
+  const server = await startServer();
 
-server.get("/health", async () => {
-  return { status: "ok" };
-});
-
-server.post("/render", async (_request, reply) => {
-  // TODO: accept RenderPlan, enqueue job via BullMQ
-  return reply.status(501).send({ error: "Not implemented" });
-});
-
-async function start() {
-  try {
-    await server.listen({ port: 3001, host: "0.0.0.0" });
-  } catch (err) {
-    server.log.error(err);
-    process.exit(1);
+  async function shutdown() {
+    console.log("\nShutting down...");
+    await worker.close();
+    await server.close();
+    await renderQueue.close();
+    closeDb();
+    process.exit(0);
   }
+
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
 }
 
-start();
+main().catch((err) => {
+  console.error("Failed to start:", err);
+  process.exit(1);
+});

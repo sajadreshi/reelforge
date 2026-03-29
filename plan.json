@@ -1,0 +1,24 @@
+{
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
+  "slides": [
+    {
+      "image": "photo1.jpg",
+      "duration": 3,
+      "text": "Welcome to ReelForge",
+      "effect": "zoom_in"
+    },
+    {
+      "image": "photo2.jpg",
+      "duration": 2.5,
+      "effect": "pan_left"
+    },
+    {
+      "image": "photo3.jpg",
+      "duration": 3,
+      "text": "The End",
+      "effect": "zoom_out"
+    }
+  ]
+}

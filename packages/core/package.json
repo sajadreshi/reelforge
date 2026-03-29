@@ -4,9 +4,13 @@
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "bin": {
+    "reelforge": "dist/cli.js"
+  },
   "scripts": {
     "build": "tsc --build",
-    "clean": "tsc --build --clean"
+    "clean": "tsc --build --clean",
+    "test": "vitest run"
   },
   "dependencies": {
     "remotion": "^4.0.0",
@@ -15,6 +19,8 @@
     "@remotion/renderer": "^4.0.0",
     "@remotion/media-utils": "^4.0.0",
     "sharp": "^0.33.0",
+    "commander": "^12.0.0",
+    "zod": "^3.23.0",
     "react": "^18.3.0",
     "react-dom": "^18.3.0"
   },
@@ -22,6 +28,7 @@
     "typescript": "^5.5.0",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
-    "@types/node": "^22.0.0"
+    "@types/node": "^22.0.0",
+    "vitest": "^3.0.0"
   }
 }

@@ -5,7 +5,11 @@
   "scripts": {
     "build": "tsc --build",
     "clean": "tsc --build --clean",
+    "dev": "concurrently -n api,web -c blue,green \"npm run dev:api\" \"npm run dev:web\"",
     "dev:api": "npm run dev --workspace=@reelforge/api",
     "dev:web": "npm run dev --workspace=@reelforge/web"
+  },
+  "devDependencies": {
+    "concurrently": "^9.0.0"
   }
 }
