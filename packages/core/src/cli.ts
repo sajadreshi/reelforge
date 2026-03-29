@@ -7,15 +7,21 @@ import { processAssets } from "./process-assets.js";
 import { renderVideo } from "./render.js";
 import { generatePlan, OllamaError } from "./planner.js";
 import { RenderPlanSchema } from "./schema.js";
-import type { RenderPlan } from "./types.js";
+import { resolveMood } from "./moods.js";
+import { probeAssets } from "./probe.js";
+import type { AssetInfo } from "./probe.js";
+import type { RenderPlan, AspectRatio } from "./types.js";
 
-const IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp"]);
-
-async function scanAssets(dir: string): Promise<string[]> {
-  const entries = await fs.readdir(dir);
-  return entries
-    .filter((f) => IMAGE_EXTENSIONS.has(path.extname(f).toLowerCase()))
-    .sort();
+function formatAssetLog(assets: AssetInfo[]): string {
+  return assets
+    .map((a) => {
+      if (a.type === "video") {
+        const dur = a.duration != null ? `, ${a.duration.toFixed(1)}s` : "";
+        return `${a.filename} (video${dur})`;
+      }
+      return `${a.filename} (image)`;
+    })
+    .join(", ");
 }
 
 async function processAndRender(
@@ -29,7 +35,17 @@ async function processAndRender(
 
   try {
     console.log(`Processing ${plan.slides.length} slides...`);
-    await processAssets(assetsDir, processedDir, { aspectRatio: "9:16" });
+    if (plan.colorGrade && plan.colorGrade !== "default") {
+      console.log(`Color grade: ${plan.colorGrade}`);
+    }
+    if (plan.overlays && plan.overlays.some((o) => o !== "none")) {
+      console.log(`Overlays: ${plan.overlays.filter((o) => o !== "none").join(", ")}`);
+    }
+    await processAssets(assetsDir, processedDir, {
+      aspectRatio: "9:16",
+      colorGrade: plan.colorGrade,
+      overlays: plan.overlays,
+    });
 
     console.log("Rendering video...");
     const result = await renderVideo(plan, processedDir, outputPath);
@@ -44,7 +60,7 @@ const program = new Command();
 
 program
   .name("reelforge")
-  .description("Generate MP4 reels from images and a render plan")
+  .description("Generate MP4 reels from images, videos, and a render plan")
   .version("0.1.0");
 
 program
@@ -97,14 +113,16 @@ program
         const outputPath = path.resolve(opts.output);
 
         console.log("Scanning assets...");
-        const assets = await scanAssets(assetsDir);
+        const assets = await probeAssets(assetsDir);
         if (assets.length === 0) {
           console.error(
-            `No images found in ${assetsDir} (supported: jpg, png, webp)`,
+            `No assets found in ${assetsDir} (supported: jpg, png, webp, mp4, mov, webm)`,
           );
           process.exit(1);
         }
-        console.log(`Found ${assets.length} images: ${assets.join(", ")}`);
+        console.log(
+          `Found ${assets.length} assets: ${formatAssetLog(assets)}`,
+        );
 
         console.log(
           `Generating plan with ${opts.model ?? process.env.REELFORGE_MODEL ?? "llama3.1:8b"}...`,
@@ -124,6 +142,58 @@ program
           process.exit(1);
         }
         console.error("Generate failed:", err);
+        process.exit(1);
+      }
+    },
+  );
+
+program
+  .command("grade")
+  .description(
+    "Apply mood-based color grading and overlays to assets (preview only, no video render)",
+  )
+  .requiredOption("--assets <dir>", "Path to assets directory")
+  .requiredOption(
+    "--mood <mood>",
+    "Mood preset: energetic, cinematic, minimal, trending, story, default",
+  )
+  .requiredOption("--output <dir>", "Output directory for graded assets")
+  .option("--aspect <ratio>", "Aspect ratio (9:16, 1:1, 16:9)", "9:16")
+  .action(
+    async (opts: {
+      assets: string;
+      mood: string;
+      output: string;
+      aspect: string;
+    }) => {
+      try {
+        const assetsDir = path.resolve(opts.assets);
+        const outputDir = path.resolve(opts.output);
+        const aspectRatio = opts.aspect as AspectRatio;
+
+        const moodConfig = resolveMood(opts.mood);
+        console.log(`Mood: ${opts.mood}`);
+        console.log(`Color grade: ${moodConfig.colorGrade}`);
+        console.log(
+          `Overlays: ${moodConfig.overlays.filter((o) => o !== "none").join(", ") || "none"}`,
+        );
+        console.log();
+
+        console.log("Processing assets...");
+        const results = await processAssets(assetsDir, outputDir, {
+          aspectRatio,
+          colorGrade: moodConfig.colorGrade,
+          overlays: moodConfig.overlays,
+        });
+
+        console.log(
+          `\nDone! ${results.length} graded asset${results.length !== 1 ? "s" : ""} in: ${outputDir}`,
+        );
+        for (const p of results) {
+          console.log(`  ${path.basename(p)}`);
+        }
+      } catch (err) {
+        console.error("Grade failed:", err);
         process.exit(1);
       }
     },

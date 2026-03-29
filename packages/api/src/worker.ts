@@ -6,6 +6,7 @@ import {
   generatePlan,
   processAssets,
   renderVideo,
+  probeAssets,
 } from "@reelforge/core";
 import { createRedisConnection } from "./queue.js";
 import { updateJob } from "./db.js";
@@ -16,15 +17,6 @@ export interface RenderJobData {
   assetsDir: string;
   prompt: string;
   template?: string;
-}
-
-const IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp"]);
-
-async function scanAssets(dir: string): Promise<string[]> {
-  const entries = await fs.readdir(dir);
-  return entries
-    .filter((f) => IMAGE_EXTENSIONS.has(path.extname(f).toLowerCase()))
-    .sort();
 }
 
 async function processRenderJob(job: Job<RenderJobData>): Promise<void> {
@@ -43,9 +35,9 @@ async function processRenderJob(job: Job<RenderJobData>): Promise<void> {
     updateJob(jobId, { status: "planning" });
     await job.updateProgress(0);
 
-    const assets = await scanAssets(assetsDir);
+    const assets = await probeAssets(assetsDir);
     if (assets.length === 0) {
-      throw new Error(`No images found in ${assetsDir}`);
+      throw new Error(`No assets found in ${assetsDir}`);
     }
 
     const plan = await generatePlan(assets, prompt, { template });
@@ -59,7 +51,11 @@ async function processRenderJob(job: Job<RenderJobData>): Promise<void> {
     processedDir = await fs.mkdtemp(
       path.join(os.tmpdir(), "reelforge-worker-"),
     );
-    await processAssets(assetsDir, processedDir, { aspectRatio: "9:16" });
+    await processAssets(assetsDir, processedDir, {
+      aspectRatio: "9:16",
+      colorGrade: plan.colorGrade,
+      overlays: plan.overlays,
+    });
 
     let lastPct = 0;
     await renderVideo(plan, processedDir, outputPath, (progress) => {

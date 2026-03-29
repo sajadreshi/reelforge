@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { RenderPlanSchema, SlideSchema, EffectSchema } from "./schema.js";
 import { generatePlan, OllamaError } from "./planner.js";
+import type { AssetInfo } from "./probe.js";
 
 describe("EffectSchema", () => {
   it("accepts all valid effects", () => {
@@ -17,9 +18,9 @@ describe("EffectSchema", () => {
 });
 
 describe("SlideSchema", () => {
-  it("accepts a valid slide", () => {
+  it("accepts a valid slide with asset field", () => {
     const result = SlideSchema.safeParse({
-      image: "photo1.jpg",
+      asset: "photo1.jpg",
       duration: 3,
       text: "Hello",
       effect: "zoom_in",
@@ -27,10 +28,36 @@ describe("SlideSchema", () => {
     expect(result.success).toBe(true);
   });
 
+  it("accepts a slide with deprecated image field (backward compat)", () => {
+    const result = SlideSchema.safeParse({
+      image: "photo1.jpg",
+      duration: 3,
+      text: "Hello",
+      effect: "zoom_in",
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.asset).toBe("photo1.jpg");
+    }
+  });
+
   it("accepts a slide without optional fields", () => {
     const result = SlideSchema.safeParse({
       image: "photo1.jpg",
       duration: 2,
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("accepts video-specific fields", () => {
+    const result = SlideSchema.safeParse({
+      asset: "clip1.mp4",
+      type: "video",
+      duration: 5,
+      trimStart: 1.5,
+      trimEnd: 6.5,
+      playbackRate: 0.5,
+      muted: true,
     });
     expect(result.success).toBe(true);
   });
@@ -55,6 +82,11 @@ describe("SlideSchema", () => {
     const result = SlideSchema.safeParse({ image: "", duration: 2 });
     expect(result.success).toBe(false);
   });
+
+  it("rejects missing asset and image", () => {
+    const result = SlideSchema.safeParse({ duration: 2 });
+    expect(result.success).toBe(false);
+  });
 });
 
 describe("RenderPlanSchema", () => {
@@ -76,6 +108,32 @@ describe("RenderPlanSchema", () => {
           duration: 3,
           text: "The End",
           effect: "zoom_out",
+        },
+      ],
+    };
+    const result = RenderPlanSchema.safeParse(plan);
+    expect(result.success).toBe(true);
+  });
+
+  it("accepts a plan with asset field", () => {
+    const plan = {
+      fps: 30,
+      width: 1080,
+      height: 1920,
+      slides: [
+        {
+          asset: "photo1.jpg",
+          type: "image",
+          duration: 3,
+          effect: "zoom_in",
+        },
+        {
+          asset: "clip1.mp4",
+          type: "video",
+          duration: 5,
+          trimStart: 0,
+          trimEnd: 5,
+          muted: true,
         },
       ],
     };
@@ -120,7 +178,11 @@ describe("RenderPlanSchema", () => {
 });
 
 describe("generatePlan", () => {
-  const assets = ["photo1.jpg", "photo2.jpg", "photo3.jpg"];
+  const assets: AssetInfo[] = [
+    { filename: "photo1.jpg", type: "image", width: 4032, height: 3024 },
+    { filename: "photo2.jpg", type: "image", width: 4032, height: 3024 },
+    { filename: "photo3.jpg", type: "image", width: 4032, height: 3024 },
+  ];
 
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn());
@@ -136,9 +198,9 @@ describe("generatePlan", () => {
       width: 1080,
       height: 1920,
       slides: [
-        { image: "photo1.jpg", duration: 3, text: "Wow", effect: "zoom_in" },
-        { image: "photo2.jpg", duration: 2.5, effect: "pan_left" },
-        { image: "photo3.jpg", duration: 2, effect: "fade" },
+        { asset: "photo1.jpg", duration: 3, text: "Wow", effect: "zoom_in" },
+        { asset: "photo2.jpg", duration: 2.5, effect: "pan_left" },
+        { asset: "photo3.jpg", duration: 2, effect: "fade" },
       ],
     };
 
@@ -157,9 +219,9 @@ describe("generatePlan", () => {
   it("extracts JSON from markdown-wrapped response", async () => {
     const mockPlan = {
       slides: [
-        { image: "photo1.jpg", duration: 2, effect: "fade" },
-        { image: "photo2.jpg", duration: 2, effect: "fade" },
-        { image: "photo3.jpg", duration: 2, effect: "fade" },
+        { asset: "photo1.jpg", duration: 2, effect: "fade" },
+        { asset: "photo2.jpg", duration: 2, effect: "fade" },
+        { asset: "photo3.jpg", duration: 2, effect: "fade" },
       ],
     };
 
@@ -185,12 +247,12 @@ describe("generatePlan", () => {
     expect(plan.slides[0].duration).toBe(2.5);
   });
 
-  it("falls back when LLM references unknown images", async () => {
+  it("falls back when LLM references unknown assets", async () => {
     const badPlan = {
       slides: [
-        { image: "unknown.jpg", duration: 2, effect: "fade" },
-        { image: "photo2.jpg", duration: 2, effect: "fade" },
-        { image: "photo3.jpg", duration: 2, effect: "fade" },
+        { asset: "unknown.jpg", duration: 2, effect: "fade" },
+        { asset: "photo2.jpg", duration: 2, effect: "fade" },
+        { asset: "photo3.jpg", duration: 2, effect: "fade" },
       ],
     };
 
@@ -202,7 +264,34 @@ describe("generatePlan", () => {
 
     const plan = await generatePlan(assets, "test");
     // Should get fallback since "unknown.jpg" is not in assets
-    expect(plan.slides.every((s) => assets.includes(s.image))).toBe(true);
+    expect(
+      plan.slides.every((s) =>
+        assets.some((a) => a.filename === s.asset),
+      ),
+    ).toBe(true);
+  });
+
+  it("handles mixed image and video assets in fallback", async () => {
+    const mixedAssets: AssetInfo[] = [
+      { filename: "photo1.jpg", type: "image", width: 4032, height: 3024 },
+      { filename: "clip1.mp4", type: "video", width: 1920, height: 1080, duration: 8.3, hasAudio: true },
+      { filename: "photo2.jpg", type: "image", width: 4032, height: 3024 },
+    ];
+
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ response: "not valid json at all" }),
+        { status: 200 },
+      ),
+    );
+
+    const plan = await generatePlan(mixedAssets, "travel montage");
+    expect(plan.slides).toHaveLength(3);
+    expect(plan.slides[0].type).toBe("image");
+    expect(plan.slides[1].type).toBe("video");
+    expect(plan.slides[1].duration).toBe(5);
+    expect(plan.slides[1].muted).toBe(true);
+    expect(plan.slides[2].type).toBe("image");
   });
 
   it("throws OllamaError when server is unreachable", async () => {

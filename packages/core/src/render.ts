@@ -15,10 +15,15 @@ export async function renderVideo(
   const transitionFrames = Math.round(fps * 0.5);
 
   const slides = plan.slides.map((slide) => ({
-    image: slide.image,
+    asset: slide.asset,
+    type: slide.type ?? "image",
     durationInFrames: Math.round(slide.duration * fps),
     text: slide.text,
     effect: slide.effect,
+    trimStart: slide.trimStart,
+    trimEnd: slide.trimEnd,
+    playbackRate: slide.playbackRate,
+    muted: slide.muted ?? true,
   }));
 
   const inputProps = { slides, transitionFrames };
